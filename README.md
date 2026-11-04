@@ -48,17 +48,3 @@ The web app is connected directly to your public Google Drive folder:
 * **Pinned Notes Drawer**: Bookmark key revision files.
 
 ---
-
-## 🚀 Running Locally
-
-```powershell
-cd d:\Notes_App
-npm run dev
-```
-Open **`http://localhost:3000`** in your browser.
-
-## 🌐 Deploying to Vercel
-
-```powershell
-npx vercel
-```

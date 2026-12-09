@@ -10,6 +10,7 @@ import {
   KeyRound
 } from 'lucide-react';
 import { DRIVE_CONFIG } from '../data/notesCatalog';
+import FocusTimer from './FocusTimer';
 
 export default function Navbar({ 
   onOpenSearch, 
@@ -19,7 +20,8 @@ export default function Navbar({
   lastSyncTime,
   onTriggerSync,
   hasUpdates,
-  onGoHome
+  onGoHome,
+  onTimerComplete
 }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -112,6 +114,11 @@ export default function Navbar({
               </span>
             )}
           </button>
+
+          <div className="w-px h-4 bg-white/10 mx-0.5" />
+
+          {/* Study Focus Timer */}
+          <FocusTimer onComplete={onTimerComplete} />
         </div>
 
         {/* Right: Google Drive Folder Link */}
@@ -132,6 +139,7 @@ export default function Navbar({
 
         {/* Mobile menu button */}
         <div className="pointer-events-auto flex items-center gap-2 md:hidden">
+          <FocusTimer onComplete={onTimerComplete} compact />
           <button
             onClick={onTriggerSync}
             disabled={isSyncing}

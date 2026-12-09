@@ -5,21 +5,27 @@ import {
   ChevronRight, 
   ArrowLeft,
   ExternalLink,
-  Layers
+  Layers,
+  Loader2
 } from 'lucide-react';
 import { getDriveViewUrl } from '../data/notesCatalog';
 
 export default function FileExplorer({
   semesterName,
   currentSubject,
-  currentSubfolder,
+  folderStack = [],
   onSelectSubfolder,
-  onClearSubfolder,
-  onClearSubject
+  onNavigateDepth,
+  onClearSubject,
+  loadingFolderId = null
 }) {
   if (!currentSubject) return null;
 
-  const subfolders = (currentSubject.items || []).filter((it) => it.isFolder);
+  const activeFolder = folderStack.length > 0 ? folderStack[folderStack.length - 1] : null;
+  const activeItems = activeFolder ? (activeFolder.children || []) : (currentSubject.items || []);
+  const subfolders = activeItems.filter((it) => it.isFolder);
+
+  const driveTargetId = activeFolder ? activeFolder.id : currentSubject.id;
 
   return (
     <div className="mb-6 p-4 rounded-2xl bg-white/[0.03] border border-white/10 backdrop-blur-xl">
@@ -48,9 +54,9 @@ export default function FileExplorer({
         <ChevronRight className="w-3.5 h-3.5 text-zinc-600" />
 
         <button
-          onClick={onClearSubfolder}
+          onClick={() => onNavigateDepth(0)}
           className={`flex items-center gap-1.5 hover:text-white transition-colors ${
-            !currentSubfolder ? 'text-white font-semibold' : 'text-zinc-400'
+            folderStack.length === 0 ? 'text-white font-semibold' : 'text-zinc-400'
           }`}
         >
           <span className="px-2 py-0.5 rounded bg-white/10 text-white font-mono">
@@ -63,19 +69,31 @@ export default function FileExplorer({
           )}
         </button>
 
-        {currentSubfolder && (
-          <>
-            <ChevronRight className="w-3.5 h-3.5 text-zinc-600" />
-            <span className="flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 font-semibold">
-              <FolderOpen className="w-3 h-3 text-emerald-400" />
-              {currentSubfolder.name}
-            </span>
-          </>
-        )}
+        {folderStack.map((folder, index) => {
+          const isLast = index === folderStack.length - 1;
+          return (
+            <React.Fragment key={folder.id}>
+              <ChevronRight className="w-3.5 h-3.5 text-zinc-600" />
+              {isLast ? (
+                <span className="flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 font-semibold">
+                  <FolderOpen className="w-3 h-3 text-emerald-400" />
+                  {folder.name}
+                </span>
+              ) : (
+                <button
+                  onClick={() => onNavigateDepth(index + 1)}
+                  className="hover:text-white transition-colors text-zinc-300"
+                >
+                  {folder.name}
+                </button>
+              )}
+            </React.Fragment>
+          );
+        })}
 
         <div className="ml-auto flex items-center gap-2">
           <a
-            href={getDriveViewUrl(currentSubfolder ? currentSubfolder.id : currentSubject.id)}
+            href={getDriveViewUrl(driveTargetId)}
             target="_blank"
             rel="noopener noreferrer"
             className="flex items-center gap-1 text-[11px] text-zinc-400 hover:text-white hover:underline"
@@ -86,54 +104,76 @@ export default function FileExplorer({
         </div>
       </div>
 
-      {/* Subfolder Cards if subject has subfolders */}
-      {subfolders.length > 0 && (
+      {/* Subfolder Cards if current level has subfolders (or top-level shortcut when empty) */}
+      {(subfolders.length > 0 || folderStack.length > 0) && (
         <div className="mt-4">
           <div className="flex items-center justify-between mb-2.5">
             <span className="text-[11px] font-mono uppercase tracking-wider text-zinc-400 flex items-center gap-1.5">
               <Folder className="w-3.5 h-3.5 text-emerald-400" />
-              Folders inside {currentSubject.code} ({subfolders.length})
+              {activeFolder
+                ? (subfolders.length > 0
+                  ? `Folders inside ${activeFolder.name} (${subfolders.length})`
+                  : `Viewing ${activeFolder.name}`)
+                : `Folders inside ${currentSubject.code} (${subfolders.length})`}
             </span>
 
-            {currentSubfolder && (
-              <button
-                onClick={onClearSubfolder}
-                className="flex items-center gap-1 text-xs text-zinc-300 hover:text-white px-2.5 py-1 rounded-full bg-white/5 hover:bg-white/10 border border-white/10 transition-colors"
-              >
-                <Layers className="w-3 h-3" />
-                <span>Show All Files</span>
-              </button>
+            {folderStack.length > 0 && (
+              <div className="flex items-center gap-2">
+                {folderStack.length > 1 && (
+                  <button
+                    onClick={() => onNavigateDepth(folderStack.length - 1)}
+                    className="flex items-center gap-1 text-xs text-zinc-300 hover:text-white px-2.5 py-1 rounded-full bg-white/5 hover:bg-white/10 border border-white/10 transition-colors"
+                  >
+                    <ArrowLeft className="w-3 h-3" />
+                    <span>Up</span>
+                  </button>
+                )}
+                <button
+                  onClick={() => onNavigateDepth(0)}
+                  className="flex items-center gap-1 text-xs text-zinc-300 hover:text-white px-2.5 py-1 rounded-full bg-white/5 hover:bg-white/10 border border-white/10 transition-colors"
+                >
+                  <Layers className="w-3 h-3" />
+                  <span>Show All Files</span>
+                </button>
+              </div>
             )}
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2.5">
-            {subfolders.map((folder) => {
-              const isActive = currentSubfolder?.id === folder.id;
-              const childrenCount = folder.children ? folder.children.length : 0;
+          {subfolders.length > 0 && (
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2.5">
+              {subfolders.map((folder) => {
+                const isLoadingThis = loadingFolderId === folder.id;
+                const childrenCount = Array.isArray(folder.children) ? folder.children.length : null;
 
-              return (
-                <button
-                  key={folder.id}
-                  onClick={() => (isActive ? onClearSubfolder() : onSelectSubfolder(folder))}
-                  className={`flex items-center gap-2.5 p-2.5 rounded-xl border text-left transition-all ${
-                    isActive
-                      ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300 shadow-sm'
-                      : 'bg-white/5 border-white/10 hover:bg-white/10 hover:border-white/20 text-zinc-300'
-                  }`}
-                >
-                  <Folder className={`w-4 h-4 shrink-0 ${isActive ? 'text-emerald-400 fill-emerald-400/20' : 'text-zinc-400'}`} />
-                  <div className="min-w-0 flex-1">
-                    <p className="text-xs font-medium truncate">
-                      {folder.name}
-                    </p>
-                    <p className="text-[10px] font-mono text-zinc-500">
-                      {childrenCount} {childrenCount === 1 ? 'item' : 'items'}
-                    </p>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
+                return (
+                  <button
+                    key={folder.id}
+                    onClick={() => onSelectSubfolder(folder)}
+                    disabled={isLoadingThis}
+                    className="flex items-center gap-2.5 p-2.5 rounded-xl border text-left transition-all bg-white/5 border-white/10 hover:bg-white/10 hover:border-white/20 text-zinc-300 disabled:opacity-60"
+                  >
+                    {isLoadingThis ? (
+                      <Loader2 className="w-4 h-4 shrink-0 text-emerald-400 animate-spin" />
+                    ) : (
+                      <Folder className="w-4 h-4 shrink-0 text-zinc-400" />
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-medium truncate">
+                        {folder.name}
+                      </p>
+                      <p className="text-[10px] font-mono text-zinc-500">
+                        {isLoadingThis
+                          ? 'Loading...'
+                          : childrenCount !== null
+                            ? `${childrenCount} ${childrenCount === 1 ? 'item' : 'items'}`
+                            : 'Open folder'}
+                      </p>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
     </div>

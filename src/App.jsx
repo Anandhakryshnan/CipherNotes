@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import Navbar from './components/Navbar';
 import Hero from './components/Hero';
 import SubjectCards from './components/SubjectCards';
@@ -14,6 +14,7 @@ import { getFileMeta, getDriveViewUrl } from './data/notesCatalog';
 import {
   getInitialCatalog,
   performFullLiveSync,
+  fetchLiveFolder,
   countSubjectFiles
 } from './services/driveSyncService';
 import {
@@ -25,27 +26,107 @@ import {
   ArrowLeft,
   ExternalLink,
   Layers,
-  Clock
+  Share2,
+  Check
 } from 'lucide-react';
+
+function collectFilesRecursive(items, context) {
+  const files = [];
+  if (!Array.isArray(items)) return files;
+
+  items.forEach((item) => {
+    if (item.isFolder) {
+      if (Array.isArray(item.children)) {
+        const nextBreadcrumb = context.breadcrumb
+          ? `${context.breadcrumb} / ${item.name}`
+          : item.name;
+        files.push(
+          ...collectFilesRecursive(item.children, {
+            ...context,
+            parentFolder: item.name,
+            breadcrumb: nextBreadcrumb
+          })
+        );
+      }
+    } else {
+      files.push({
+        ...item,
+        semesterName: context.semesterName,
+        subjectCode: context.subjectCode,
+        subjectTitle: context.subjectTitle,
+        parentFolder: context.parentFolder || null,
+        breadcrumb: context.breadcrumb || item.name,
+        meta: item.meta || getFileMeta(item.name, item.mimeType)
+      });
+    }
+  });
+
+  return files;
+}
+
+function getInitialUrlState(initialCatalog) {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const semParam = params.get('sem');
+    const subjectParam = params.get('subject');
+    const noteParam = params.get('note');
+    const semesters = initialCatalog?.semesters || [];
+
+    let semId = semesters[0]?.id || null;
+    if (semParam) {
+      const matchedSem = semesters.find(
+        (s) => s.id === semParam || s.name.toLowerCase() === semParam.toLowerCase()
+      );
+      if (matchedSem) semId = matchedSem.id;
+    } else if (subjectParam) {
+      const ownerSem = semesters.find((s) =>
+        (s.subjects || []).some((sub) => sub.id === subjectParam || sub.code === subjectParam)
+      );
+      if (ownerSem) semId = ownerSem.id;
+    }
+
+    let subjectId = null;
+    if (subjectParam) {
+      const targetSem = semesters.find((s) => s.id === semId);
+      const matchedSub = (targetSem?.subjects || []).find(
+        (sub) => sub.id === subjectParam || sub.code === subjectParam
+      );
+      subjectId = matchedSub ? matchedSub.id : subjectParam;
+    }
+
+    return { semId, subjectId, noteId: noteParam };
+  } catch (e) {
+    return {
+      semId: initialCatalog?.semesters?.[0]?.id || null,
+      subjectId: null,
+      noteId: null
+    };
+  }
+}
 
 export default function App() {
   // Live catalog state (supports multiple semesters + root files)
   const [catalog, setCatalog] = useState(() => getInitialCatalog());
+  const initialUrlState = useMemo(() => getInitialUrlState(catalog), []);
+  const pendingNoteIdRef = useRef(initialUrlState.noteId);
+
   const [isSyncing, setIsSyncing] = useState(false);
   const [lastSyncTime, setLastSyncTime] = useState(null);
   const [hasNewUpdates, setHasNewUpdates] = useState(false);
   const [syncNotification, setSyncNotification] = useState(null);
+  const toastTimerRef = useRef(null);
+  const catalogRef = useRef(catalog);
+  const isSyncingRef = useRef(false);
 
   // Dashboard & Navigation state
-  const [selectedSemesterId, setSelectedSemesterId] = useState(() => {
-    const initial = getInitialCatalog();
-    return initial.semesters?.[0]?.id || null;
-  });
-  const [selectedSubjectId, setSelectedSubjectId] = useState(null);
-  const [selectedSubfolder, setSelectedSubfolder] = useState(null);
+  const [selectedSemesterId, setSelectedSemesterId] = useState(initialUrlState.semId);
+  const [selectedSubjectId, setSelectedSubjectId] = useState(initialUrlState.subjectId);
+  const [folderStack, setFolderStack] = useState([]);
+  const [loadingFolderId, setLoadingFolderId] = useState(null);
   const [activeViewerNote, setActiveViewerNote] = useState(null);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isBookmarksOpen, setIsBookmarksOpen] = useState(false);
+  const [copiedSubjectLink, setCopiedSubjectLink] = useState(false);
 
   // Bookmarks in localStorage
   const [bookmarkedIds, setBookmarkedIds] = useState(() => {
@@ -57,7 +138,17 @@ export default function App() {
     }
   });
 
-  // Recent notes in localStorage
+  // Studied / Completed progress in localStorage
+  const [studiedIds, setStudiedIds] = useState(() => {
+    try {
+      const saved = localStorage.getItem('ciphernotes_studied_ids');
+      return new Set(saved ? JSON.parse(saved) : []);
+    } catch (e) {
+      return new Set();
+    }
+  });
+
+  // Recent notes in localStorage (used only inside BookmarksDrawer history)
   const [recentNotes, setRecentNotes] = useState(() => {
     try {
       const saved = localStorage.getItem('sem1_recent_notes');
@@ -66,6 +157,14 @@ export default function App() {
       return [];
     }
   });
+
+  const showToast = useCallback((message, duration = 4500) => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    setSyncNotification(message);
+    toastTimerRef.current = setTimeout(() => {
+      setSyncNotification(null);
+    }, duration);
+  }, []);
 
   const semesters = useMemo(() => catalog.semesters || [], [catalog]);
 
@@ -84,7 +183,9 @@ export default function App() {
     return semesterSubjects.find((s) => s.id === selectedSubjectId) || null;
   }, [selectedSubjectId, semesterSubjects]);
 
-  // Flat list of ALL notes across all semesters & root files (for Global Search, Bookmarks, Split Reader)
+  const currentSubfolder = folderStack.length > 0 ? folderStack[folderStack.length - 1] : null;
+
+  // Flat list of ALL notes across all semesters & root files (for Global Search & Bookmarks)
   const allFlatNotes = useMemo(() => {
     const flat = [];
 
@@ -95,7 +196,6 @@ export default function App() {
           ...file,
           subjectCode: file.subjectCode || 'SYLLABUS',
           subjectTitle: file.subjectTitle || catalog.rootTitle || 'Study Materials',
-          subjectTag: 'Core',
           parentFolder: null,
           breadcrumb: file.breadcrumb || `${catalog.rootTitle || 'STUDY MATERIALS'} / ${file.name}`,
           meta: file.meta || getFileMeta(file.name, file.mimeType)
@@ -112,7 +212,6 @@ export default function App() {
             semesterName: sem.name,
             subjectCode: sem.name,
             subjectTitle: sem.name,
-            subjectTag: 'Core',
             parentFolder: null,
             breadcrumb: `${sem.name} / ${file.name}`,
             meta: file.meta || getFileMeta(file.name, file.mimeType)
@@ -121,91 +220,51 @@ export default function App() {
       }
 
       (sem.subjects || []).forEach((subject) => {
-        (subject.items || []).forEach((item) => {
-          if (item.isFolder && Array.isArray(item.children)) {
-            item.children
-              .filter((c) => !c.isFolder)
-              .forEach((child) => {
-                flat.push({
-                  ...child,
-                  semesterName: sem.name,
-                  subjectCode: subject.code,
-                  subjectTitle: subject.title,
-                  subjectTag: subject.tag,
-                  parentFolder: item.name,
-                  breadcrumb: `${sem.name} / ${subject.code} / ${item.name}`,
-                  meta: getFileMeta(child.name, child.mimeType)
-                });
-              });
-          } else if (!item.isFolder) {
-            flat.push({
-              ...item,
-              semesterName: sem.name,
-              subjectCode: subject.code,
-              subjectTitle: subject.title,
-              subjectTag: subject.tag,
-              parentFolder: null,
-              breadcrumb: `${sem.name} / ${subject.code}`,
-              meta: getFileMeta(item.name, item.mimeType)
-            });
-          }
-        });
+        flat.push(
+          ...collectFilesRecursive(subject.items || [], {
+            semesterName: sem.name,
+            subjectCode: subject.code,
+            subjectTitle: subject.title,
+            parentFolder: null,
+            breadcrumb: `${sem.name} / ${subject.code}`
+          })
+        );
       });
     });
 
     return flat;
   }, [catalog, semesters]);
 
-  // Notes inside ONLY the currently opened subject (or selected subfolder)
+  // Notes inside ONLY the currently opened subject (or active subfolder branch)
   const openedSubjectNotes = useMemo(() => {
     if (!currentSubject) return [];
 
-    if (selectedSubfolder && Array.isArray(selectedSubfolder.children)) {
-      return selectedSubfolder.children
-        .filter((it) => !it.isFolder)
-        .map((it) => ({
-          ...it,
-          semesterName: currentSemester?.name,
-          subjectCode: currentSubject.code,
-          subjectTitle: currentSubject.title,
-          parentFolder: selectedSubfolder.name,
-          breadcrumb: `${currentSemester?.name || ''} / ${currentSubject.code} / ${selectedSubfolder.name}`,
-          meta: getFileMeta(it.name, it.mimeType)
-        }));
+    if (currentSubfolder) {
+      const folderPath = folderStack.map((f) => f.name).join(' / ');
+      return collectFilesRecursive(currentSubfolder.children || [], {
+        semesterName: currentSemester?.name,
+        subjectCode: currentSubject.code,
+        subjectTitle: currentSubject.title,
+        parentFolder: currentSubfolder.name,
+        breadcrumb: `${currentSemester?.name || ''} / ${currentSubject.code} / ${folderPath}`
+      });
     }
 
-    const files = [];
-    (currentSubject.items || []).forEach((it) => {
-      if (it.isFolder && Array.isArray(it.children)) {
-        it.children
-          .filter((c) => !c.isFolder)
-          .forEach((child) => {
-            files.push({
-              ...child,
-              semesterName: currentSemester?.name,
-              subjectCode: currentSubject.code,
-              subjectTitle: currentSubject.title,
-              parentFolder: it.name,
-              breadcrumb: `${currentSemester?.name || ''} / ${currentSubject.code} / ${it.name}`,
-              meta: getFileMeta(child.name, child.mimeType)
-            });
-          });
-      } else if (!it.isFolder) {
-        files.push({
-          ...it,
-          semesterName: currentSemester?.name,
-          subjectCode: currentSubject.code,
-          subjectTitle: currentSubject.title,
-          parentFolder: null,
-          breadcrumb: `${currentSemester?.name || ''} / ${currentSubject.code}`,
-          meta: getFileMeta(it.name, it.mimeType)
-        });
-      }
+    return collectFilesRecursive(currentSubject.items || [], {
+      semesterName: currentSemester?.name,
+      subjectCode: currentSubject.code,
+      subjectTitle: currentSubject.title,
+      parentFolder: null,
+      breadcrumb: `${currentSemester?.name || ''} / ${currentSubject.code}`
     });
-    return files;
-  }, [currentSubject, selectedSubfolder, currentSemester]);
+  }, [currentSubject, currentSubfolder, folderStack, currentSemester]);
 
-  // Total files in the current semester
+  const openedSubjectStudiedCount = useMemo(() => {
+    if (!openedSubjectNotes.length) return 0;
+    return openedSubjectNotes.filter((n) => studiedIds.has(n.id)).length;
+  }, [openedSubjectNotes, studiedIds]);
+
+  // Total files & studied files in the current semester
   const currentSemesterFileCount = useMemo(() => {
     if (!currentSemester) return 0;
     const direct = (currentSemester.directFiles || []).length;
@@ -216,18 +275,35 @@ export default function App() {
     return direct + inSubjects;
   }, [currentSemester]);
 
+  const currentSemesterStudiedCount = useMemo(() => {
+    if (!currentSemester || studiedIds.size === 0) return 0;
+    let count = 0;
+    (currentSemester.directFiles || []).forEach((f) => {
+      if (studiedIds.has(f.id)) count++;
+    });
+    (currentSemester.subjects || []).forEach((sub) => {
+      collectFilesRecursive(sub.items || [], {
+        semesterName: currentSemester.name,
+        subjectCode: sub.code,
+        subjectTitle: sub.title
+      }).forEach((f) => {
+        if (studiedIds.has(f.id)) count++;
+      });
+    });
+    return count;
+  }, [currentSemester, studiedIds]);
+
+  useEffect(() => {
+    catalogRef.current = catalog;
+  }, [catalog]);
+
   // Live Sync Function
   const triggerLiveSync = useCallback(async (isManual = false) => {
-    if (isSyncing) return;
+    if (isSyncingRef.current) return;
+    isSyncingRef.current = true;
     setIsSyncing(true);
 
     try {
-      const previousTotalFiles = allFlatNotes.length;
-      const updated = await performFullLiveSync(catalog);
-
-      setCatalog(updated);
-      setLastSyncTime(new Date());
-
       const countTotal = (cat) => {
         const rootCount = cat.rootFiles?.length || 0;
         const semCount = (cat.semesters || []).reduce((acc, sem) => {
@@ -238,26 +314,31 @@ export default function App() {
         return rootCount + semCount;
       };
 
+      const previousTotalFiles = countTotal(catalogRef.current);
+      const updated = await performFullLiveSync(catalogRef.current);
+
+      catalogRef.current = updated;
+      setCatalog(updated);
+      setLastSyncTime(new Date());
+
       const newTotalFiles = countTotal(updated);
 
       if (newTotalFiles !== previousTotalFiles) {
         setHasNewUpdates(true);
-        setSyncNotification(`Drive changes detected: ${newTotalFiles} items synced`);
-        setTimeout(() => setSyncNotification(null), 5000);
+        showToast(`Drive changes detected: ${newTotalFiles} items synced`, 5000);
       } else if (isManual) {
-        setSyncNotification('Drive is up to date');
-        setTimeout(() => setSyncNotification(null), 3000);
+        showToast('Drive is up to date', 3000);
       }
     } catch (err) {
       console.warn('Sync failed:', err);
       if (isManual) {
-        setSyncNotification('Could not reach Google Drive right now');
-        setTimeout(() => setSyncNotification(null), 3500);
+        showToast('Could not reach Google Drive right now', 3500);
       }
     } finally {
+      isSyncingRef.current = false;
       setIsSyncing(false);
     }
-  }, [catalog, allFlatNotes.length, isSyncing]);
+  }, [showToast]);
 
   // Dynamic document tab title
   useEffect(() => {
@@ -295,8 +376,50 @@ export default function App() {
     localStorage.removeItem('sem1_bookmarks');
   };
 
+  // Studied / Done toggle & reset
+  const handleToggleStudied = (id) => {
+    setStudiedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      localStorage.setItem('ciphernotes_studied_ids', JSON.stringify([...next]));
+      return next;
+    });
+  };
+
+  const handleResetStudied = () => {
+    setStudiedIds(new Set());
+    localStorage.removeItem('ciphernotes_studied_ids');
+    showToast('Study progress reset', 3000);
+  };
+
+  const handleImportData = (data) => {
+    if (Array.isArray(data.bookmarkedIds)) {
+      const mergedBookmarks = new Set([...bookmarkedIds, ...data.bookmarkedIds]);
+      setBookmarkedIds(mergedBookmarks);
+      localStorage.setItem('sem1_bookmarks', JSON.stringify([...mergedBookmarks]));
+    }
+    if (Array.isArray(data.studiedIds)) {
+      const mergedStudied = new Set([...studiedIds, ...data.studiedIds]);
+      setStudiedIds(mergedStudied);
+      localStorage.setItem('ciphernotes_studied_ids', JSON.stringify([...mergedStudied]));
+    }
+    showToast('Bookmarks & study progress restored!', 3500);
+  };
+
+  const handleCopySubjectLink = () => {
+    navigator.clipboard.writeText(window.location.href);
+    setCopiedSubjectLink(true);
+    setTimeout(() => setCopiedSubjectLink(false), 1800);
+  };
+
+  // Focus timer completion notification
+  const handleTimerComplete = useCallback((minutes) => {
+    showToast(`Focus session complete (${minutes}m)! Great work.`, 6000);
+  }, [showToast]);
+
   // Open note in viewer
-  const handleOpenViewer = (note) => {
+  const handleOpenViewer = useCallback((note) => {
     setActiveViewerNote(note);
 
     setRecentNotes((prev) => {
@@ -305,7 +428,39 @@ export default function App() {
       localStorage.setItem('sem1_recent_notes', JSON.stringify(updated));
       return updated;
     });
-  };
+  }, []);
+
+  // Resolve deep-linked ?note=... URL parameter once notes are available
+  useEffect(() => {
+    if (!pendingNoteIdRef.current) return;
+    const match = allFlatNotes.find((n) => n.id === pendingNoteIdRef.current);
+    if (match) {
+      handleOpenViewer(match);
+      pendingNoteIdRef.current = null;
+    }
+  }, [allFlatNotes, handleOpenViewer]);
+
+  // Sync URL query parameters cleanly for shareable deep-links & refresh persistence
+  useEffect(() => {
+    try {
+      const params = new URLSearchParams();
+      const defaultSemId = semesters[0]?.id;
+      if (selectedSemesterId && (selectedSemesterId !== defaultSemId || selectedSubjectId)) {
+        params.set('sem', selectedSemesterId);
+      }
+      if (selectedSubjectId) {
+        params.set('subject', selectedSubjectId);
+      }
+      if (activeViewerNote?.id) {
+        params.set('note', activeViewerNote.id);
+      }
+      const query = params.toString();
+      const nextUrl = query ? `${window.location.pathname}?${query}` : window.location.pathname;
+      window.history.replaceState(null, '', nextUrl);
+    } catch (e) {
+      // Ignore history API restrictions
+    }
+  }, [semesters, selectedSemesterId, selectedSubjectId, activeViewerNote]);
 
   // Quick Open Syllabus
   const syllabusNote = useMemo(
@@ -337,20 +492,46 @@ export default function App() {
   const handleSelectSemester = (semId) => {
     setSelectedSemesterId(semId);
     setSelectedSubjectId(null);
-    setSelectedSubfolder(null);
+    setFolderStack([]);
   };
 
   // Open Subject (shows ONLY that subject's data)
   const handleSelectSubject = (subjectId) => {
     setSelectedSubjectId(subjectId);
-    setSelectedSubfolder(null);
+    setFolderStack([]);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   // Return to clean dashboard
   const handleBackToDashboard = () => {
     setSelectedSubjectId(null);
-    setSelectedSubfolder(null);
+    setFolderStack([]);
+  };
+
+  // Drill into a subfolder (fetches deeper nested folders on demand if not pre-fetched)
+  const handleSelectSubfolder = async (folder) => {
+    if (Array.isArray(folder.children)) {
+      setFolderStack((prev) => [...prev, folder]);
+      return;
+    }
+
+    setLoadingFolderId(folder.id);
+    try {
+      const liveData = await fetchLiveFolder(folder.id);
+      const hydratedFolder = {
+        ...folder,
+        children: liveData && Array.isArray(liveData.items) ? liveData.items : []
+      };
+      setFolderStack((prev) => [...prev, hydratedFolder]);
+    } catch (err) {
+      setFolderStack((prev) => [...prev, { ...folder, children: [] }]);
+    } finally {
+      setLoadingFolderId(null);
+    }
+  };
+
+  const handleNavigateDepth = (depth) => {
+    setFolderStack((prev) => prev.slice(0, depth));
   };
 
   return (
@@ -369,12 +550,13 @@ export default function App() {
         onTriggerSync={() => triggerLiveSync(true)}
         hasUpdates={hasNewUpdates}
         onGoHome={handleBackToDashboard}
+        onTimerComplete={handleTimerComplete}
       />
 
-      {/* Sync Notification Toast */}
+      {/* Toast Notification (Sync updates & Focus Timer completion) */}
       {syncNotification && (
         <div className="fixed top-20 right-6 z-50 flex items-center gap-2.5 px-4 py-2.5 rounded-2xl bg-surface-200 border border-emerald-500/30 text-xs text-white shadow-2xl backdrop-blur-xl animate-in slide-in-from-top-4 duration-200">
-          <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
           <span>{syncNotification}</span>
         </div>
       )}
@@ -412,6 +594,12 @@ export default function App() {
                   <span className="text-[11px] font-mono px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
                     {openedSubjectNotes.length} {openedSubjectNotes.length === 1 ? 'file' : 'files'}
                   </span>
+
+                  {openedSubjectStudiedCount > 0 && (
+                    <span className="text-[11px] font-mono px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                      {openedSubjectStudiedCount}/{openedSubjectNotes.length} studied
+                    </span>
+                  )}
                 </div>
 
                 <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
@@ -430,8 +618,26 @@ export default function App() {
               </div>
 
               <div className="flex items-center gap-2 shrink-0">
+                <button
+                  onClick={handleCopySubjectLink}
+                  title="Copy shareable link to this subject"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-medium text-zinc-200 hover:text-white transition-colors"
+                >
+                  {copiedSubjectLink ? (
+                    <>
+                      <Check className="w-3.5 h-3.5 text-emerald-400" />
+                      <span className="text-emerald-400">Copied</span>
+                    </>
+                  ) : (
+                    <>
+                      <Share2 className="w-3.5 h-3.5" />
+                      <span className="hidden sm:inline">Share</span>
+                    </>
+                  )}
+                </button>
+
                 <a
-                  href={getDriveViewUrl(selectedSubfolder ? selectedSubfolder.id : currentSubject.id)}
+                  href={getDriveViewUrl(currentSubfolder ? currentSubfolder.id : currentSubject.id)}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-medium text-zinc-200 hover:text-white transition-colors"
@@ -442,27 +648,31 @@ export default function App() {
               </div>
             </div>
 
-            {/* Subfolder Explorer (Modules / Seminars inside this subject) */}
+            {/* Subfolder Explorer (supports nested folders inside this subject) */}
             <FileExplorer
               semesterName={currentSemester?.name}
               currentSubject={currentSubject}
-              currentSubfolder={selectedSubfolder}
-              onSelectSubfolder={(folder) => setSelectedSubfolder(folder)}
-              onClearSubfolder={() => setSelectedSubfolder(null)}
+              folderStack={folderStack}
+              onSelectSubfolder={handleSelectSubfolder}
+              onNavigateDepth={handleNavigateDepth}
               onClearSubject={handleBackToDashboard}
+              loadingFolderId={loadingFolderId}
             />
 
             {/* ONLY this subject's files */}
             <NotesGrid
+              key={currentSubject.id}
               notes={openedSubjectNotes}
               onOpenViewer={handleOpenViewer}
               bookmarkedIds={bookmarkedIds}
               onToggleBookmark={handleToggleBookmark}
+              studiedIds={studiedIds}
+              onToggleStudied={handleToggleStudied}
               showControls
             />
           </section>
         ) : (
-          /* CLEAN DASHBOARD VIEW: Shows Active Semester + List of All Subjects (NO messy file dump!) */
+          /* CLEAN DASHBOARD VIEW: Shows Active Semester + List of All Subjects */
           <section id="dashboard-view" className="space-y-8">
             {/* Active Semester Selector Bar */}
             <div className="p-4 sm:p-5 rounded-2xl bg-white/[0.03] border border-white/10 backdrop-blur-xl flex flex-col lg:flex-row lg:items-center justify-between gap-4">
@@ -477,6 +687,7 @@ export default function App() {
                     </span>
                     <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-400">
                       {semesterSubjects.length} {semesterSubjects.length === 1 ? 'Subject' : 'Subjects'} · {currentSemesterFileCount} Notes
+                      {currentSemesterStudiedCount > 0 ? ` · ${currentSemesterStudiedCount} Studied` : ''}
                     </span>
                   </div>
                   <h2 className="text-lg sm:text-xl font-bold text-white tracking-tight mt-0.5">
@@ -493,10 +704,11 @@ export default function App() {
                     <button
                       key={sem.id}
                       onClick={() => handleSelectSemester(sem.id)}
-                      className={`flex items-center gap-2 px-4 py-2 rounded-full text-xs font-mono transition-all ${isActive
+                      className={`flex items-center gap-2 px-4 py-2 rounded-full text-xs font-mono transition-all ${
+                        isActive
                           ? 'bg-white text-black font-semibold shadow-glow-white'
                           : 'bg-white/5 border border-white/10 text-zinc-300 hover:text-white hover:bg-white/10'
-                        }`}
+                      }`}
                     >
                       <FolderOpen className="w-3.5 h-3.5" />
                       <span>{sem.name}</span>
@@ -527,27 +739,6 @@ export default function App() {
               </div>
             </div>
 
-            {/* Quick Resume strip (only if the user has recently viewed files) */}
-            {recentNotes.length > 0 && (
-              <div className="flex flex-wrap items-center gap-2 px-4 py-2.5 rounded-2xl bg-white/[0.02] border border-white/10">
-                <span className="flex items-center gap-1.5 text-[11px] font-mono text-zinc-400 mr-1">
-                  <Clock className="w-3.5 h-3.5 text-zinc-500" />
-                  <span>Recent:</span>
-                </span>
-                {recentNotes.slice(0, 3).map((note) => (
-                  <button
-                    key={note.id}
-                    onClick={() => handleOpenViewer(note)}
-                    className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/5 hover:bg-white/10 border border-white/10 text-xs text-zinc-200 hover:text-white transition-colors max-w-[220px]"
-                    title={note.name}
-                  >
-                    <FileText className="w-3 h-3 text-zinc-400 shrink-0" />
-                    <span className="truncate">{note.name}</span>
-                  </button>
-                ))}
-              </div>
-            )}
-
             {/* Subjects List */}
             <div>
               <div className="mb-5">
@@ -567,6 +758,7 @@ export default function App() {
                   subjects={semesterSubjects}
                   selectedSubjectId={selectedSubjectId}
                   onSelectSubject={handleSelectSubject}
+                  studiedIds={studiedIds}
                 />
               ) : (
                 <div className="py-16 text-center rounded-2xl bg-white/[0.02] border border-white/10 p-8">
@@ -595,6 +787,8 @@ export default function App() {
                   onOpenViewer={handleOpenViewer}
                   bookmarkedIds={bookmarkedIds}
                   onToggleBookmark={handleToggleBookmark}
+                  studiedIds={studiedIds}
+                  onToggleStudied={handleToggleStudied}
                 />
               </div>
             )}
@@ -611,8 +805,12 @@ export default function App() {
           onPrev={handlePrevNote}
           hasNext={hasNextNote}
           hasPrev={hasPrevNote}
+          currentIndex={currentNoteIndex}
+          totalCount={navPool.length}
           isBookmarked={bookmarkedIds.has(activeViewerNote.id)}
           onToggleBookmark={handleToggleBookmark}
+          isStudied={studiedIds.has(activeViewerNote.id)}
+          onToggleStudied={handleToggleStudied}
         />
       )}
 
@@ -624,9 +822,11 @@ export default function App() {
         subjects={semesterSubjects}
         onSelectNote={handleOpenViewer}
         onSelectSubject={handleSelectSubject}
+        studiedIds={studiedIds}
+        bookmarkedIds={bookmarkedIds}
       />
 
-      {/* Bookmarks & History Slide-out Drawer */}
+      {/* Bookmarks & Progress Slide-out Drawer */}
       <BookmarksDrawer
         isOpen={isBookmarksOpen}
         onClose={() => setIsBookmarksOpen(false)}
@@ -636,6 +836,9 @@ export default function App() {
         onClearBookmarks={handleClearBookmarks}
         recentNotes={recentNotes}
         onSelectNote={handleOpenViewer}
+        studiedIds={studiedIds}
+        onResetStudied={handleResetStudied}
+        onImportData={handleImportData}
       />
 
       {/* Footer matching portfolio aesthetic */}

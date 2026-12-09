@@ -8,7 +8,10 @@ import {
   Bookmark,
   ChevronLeft,
   ChevronRight,
-  Loader2
+  Loader2,
+  CheckCircle2,
+  Share2,
+  Check
 } from 'lucide-react';
 import {
   getDrivePreviewUrl,
@@ -24,12 +27,23 @@ export default function NoteModalViewer({
   onPrev,
   hasNext,
   hasPrev,
+  currentIndex = -1,
+  totalCount = 0,
   isBookmarked,
-  onToggleBookmark
+  onToggleBookmark,
+  isStudied = false,
+  onToggleStudied
 }) {
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [slowLoad, setSlowLoad] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
+
+  const handleCopyShareLink = () => {
+    navigator.clipboard.writeText(window.location.href);
+    setCopiedLink(true);
+    setTimeout(() => setCopiedLink(false), 1800);
+  };
 
   useEffect(() => {
     setIsLoading(true);
@@ -97,6 +111,11 @@ export default function NoteModalViewer({
                 >
                   <ChevronLeft className="w-4 h-4" />
                 </button>
+                {currentIndex >= 0 && totalCount > 0 && (
+                  <span className="px-1.5 text-[10px] font-mono text-zinc-400 tabular-nums">
+                    {currentIndex + 1}/{totalCount}
+                  </span>
+                )}
                 <button
                   onClick={onNext}
                   disabled={!hasNext}
@@ -106,6 +125,21 @@ export default function NoteModalViewer({
                   <ChevronRight className="w-4 h-4" />
                 </button>
               </div>
+            )}
+
+            {onToggleStudied && (
+              <button
+                onClick={() => onToggleStudied(note.id)}
+                title={isStudied ? 'Studied (click to unmark)' : 'Mark as studied'}
+                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-full border text-xs font-medium transition-colors ${
+                  isStudied
+                    ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-400'
+                    : 'bg-white/5 border-white/10 text-zinc-400 hover:text-white'
+                }`}
+              >
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                <span className="hidden md:inline">{isStudied ? 'Studied' : 'Mark Done'}</span>
+              </button>
             )}
 
             <button
@@ -118,6 +152,14 @@ export default function NoteModalViewer({
               }`}
             >
               <Bookmark className={`w-3.5 h-3.5 ${isBookmarked ? 'fill-amber-400' : ''}`} />
+            </button>
+
+            <button
+              onClick={handleCopyShareLink}
+              title="Copy direct link to this note"
+              className="p-2 rounded-full bg-white/5 border border-white/10 text-zinc-400 hover:text-white hover:bg-white/10 transition-colors"
+            >
+              {copiedLink ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Share2 className="w-3.5 h-3.5" />}
             </button>
 
             <a

@@ -17,7 +17,8 @@ import { getDriveViewUrl } from '../data/notesCatalog';
 export default function SubjectCards({ 
   subjects, 
   selectedSubjectId, 
-  onSelectSubject 
+  onSelectSubject,
+  studiedIds = new Set()
 }) {
   const getSubjectIcon = (code) => {
     switch (code) {
@@ -45,19 +46,25 @@ export default function SubjectCards({
       {subjects.map((sub) => {
         const isSelected = selectedSubjectId === sub.id;
 
-        // Calculate total nested files
+        // Calculate total nested files & studied count
         let totalFiles = 0;
         let totalSubfolders = 0;
+        let studiedCount = 0;
         (sub.items || []).forEach(it => {
           if (it.isFolder && it.children) {
             totalSubfolders++;
-            totalFiles += it.children.filter(c => !c.isFolder).length;
+            it.children.filter(c => !c.isFolder).forEach(c => {
+              totalFiles++;
+              if (studiedIds.has(c.id)) studiedCount++;
+            });
           } else if (it.isFolder) {
             totalSubfolders++;
           } else {
             totalFiles++;
+            if (studiedIds.has(it.id)) studiedCount++;
           }
         });
+        const progressPct = totalFiles > 0 ? Math.round((studiedCount / totalFiles) * 100) : 0;
 
         return (
           <div
@@ -91,6 +98,21 @@ export default function SubjectCards({
               <p className="text-xs text-zinc-400 leading-relaxed line-clamp-2 mb-4">
                 {sub.desc}
               </p>
+
+              {studiedCount > 0 && (
+                <div className="mb-3">
+                  <div className="flex items-center justify-between text-[10px] font-mono text-emerald-400 mb-1">
+                    <span>{studiedCount}/{totalFiles} studied</span>
+                    <span>{progressPct}%</span>
+                  </div>
+                  <div className="h-1 w-full rounded-full bg-white/10 overflow-hidden">
+                    <div
+                      className="h-full bg-emerald-400 rounded-full transition-all duration-300"
+                      style={{ width: `${progressPct}%` }}
+                    />
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Footer with counts and direct action */}

@@ -22,10 +22,13 @@ Connected directly to the public Google Drive folder:
 ## 🖥️ Features
 
 * **Clean Semester → Subject Dashboard**: Opens showing the active semester and all subjects; clicking a subject focuses exclusively on that subject's subfolders and files.
-* **Distraction-Free In-App Reader**: Opens PDFs, PPTs, Word documents, and images directly inside the website with Prev/Next navigation, Fullscreen, Download, and a slow-load fallback link.
-* **Grid & Compact List Views**: Filter files inside any subject and toggle between visual cards or a compact file list.
-* **Command Palette Search (`Ctrl + K` / `/`)**: Instant search across all semesters, subjects, and files.
-* **Bookmarks & Quick Resume**: Pin important files and jump back into recently opened notes from the dashboard.
+* **Distraction-Free In-App Reader**: Opens PDFs, PPTs, Word documents, and images directly inside the website with Prev/Next navigation (`1/N` counter), Mark Done toggle, direct note link sharing, Fullscreen, Download, and a slow-load fallback link.
+* **Study Progress Tracking**: Mark individual notes as studied from any card, list row, or inside the reader; see per-subject completion bars and overall semester progress.
+* **Study Focus Timer**: Built-in Pomodoro & deep-work timer (`25m`, `50m`, `5m`, `15m`) on desktop & mobile with completion chime and toast alert.
+* **File-Type Filters, Sort & Views**: Filter inside any subject by `All` / `PDF` / `Slides` / `Docs` / `Images` plus an **Unstudied** filter, sort `A–Z`, search locally, and switch between Grid cards and Compact List view.
+* **Deep Subfolder & URL Navigation**: Drill through nested Google Drive subfolders with clickable breadcrumbs, and share or refresh links directly via `?sem=...&subject=...&note=...`.
+* **Command Palette Search (`Ctrl + K` / `/`)**: Instant search across subjects (quick-jump) and files, with studied and pinned indicators.
+* **Pinned Notes, Progress & Backup Drawer**: Pin important files, view overall completion and recent history, and **Export / Import** a JSON backup of bookmarks and study progress across devices.
 
 ---
 

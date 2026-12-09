@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { 
   Search, 
   X, 
@@ -8,9 +8,9 @@ import {
   FileImage, 
   FileSpreadsheet, 
   Folder, 
-  ArrowRight,
-  ExternalLink,
-  CornerDownLeft
+  CornerDownLeft,
+  CheckCircle2,
+  Bookmark
 } from 'lucide-react';
 import { getFileMeta } from '../data/notesCatalog';
 
@@ -18,9 +18,11 @@ export default function SearchModal({
   isOpen,
   onClose,
   allNotes,
-  subjects,
+  subjects = [],
   onSelectNote,
-  onSelectSubject
+  onSelectSubject,
+  studiedIds = new Set(),
+  bookmarkedIds = new Set()
 }) {
   const [query, setQuery] = useState('');
   const [filterType, setFilterType] = useState('ALL');
@@ -43,7 +45,7 @@ export default function SearchModal({
       if ((e.ctrlKey || e.metaKey) && e.key === 'k') {
         e.preventDefault();
         if (isOpen) onClose();
-        else onClose(true); // toggle
+        else onClose(true);
       }
       if (e.key === '/' && !isOpen && e.target.tagName !== 'INPUT' && e.target.tagName !== 'TEXTAREA') {
         e.preventDefault();
@@ -54,36 +56,61 @@ export default function SearchModal({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose]);
 
-  // Search filtering
-  const results = allNotes.filter(note => {
-    const meta = note.meta || getFileMeta(note.name, note.mimeType);
-    const matchesType = filterType === 'ALL' || meta.type === filterType;
-    if (!matchesType) return false;
+  // Matching subjects when query is non-empty and All Formats selected
+  const matchingSubjects = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q || filterType !== 'ALL' || !onSelectSubject) return [];
+    return subjects.filter((sub) =>
+      sub.code.toLowerCase().includes(q) ||
+      sub.title.toLowerCase().includes(q)
+    ).slice(0, 4);
+  }, [query, filterType, subjects, onSelectSubject]);
 
-    if (!query.trim()) return true;
+  // Search filtering for files
+  const results = useMemo(() => {
+    return allNotes.filter((note) => {
+      const meta = note.meta || getFileMeta(note.name, note.mimeType);
+      const matchesType = filterType === 'ALL' || meta.type === filterType;
+      if (!matchesType) return false;
 
-    const q = query.toLowerCase();
-    return (
-      note.name.toLowerCase().includes(q) ||
-      note.subjectCode.toLowerCase().includes(q) ||
-      note.subjectTitle.toLowerCase().includes(q) ||
-      (note.parentFolder && note.parentFolder.toLowerCase().includes(q))
-    );
-  }).slice(0, 30); // show top 30 matches
+      if (!query.trim()) return true;
 
-  // Keyboard navigation through search results
+      const q = query.toLowerCase();
+      return (
+        note.name.toLowerCase().includes(q) ||
+        note.subjectCode.toLowerCase().includes(q) ||
+        note.subjectTitle.toLowerCase().includes(q) ||
+        (note.parentFolder && note.parentFolder.toLowerCase().includes(q))
+      );
+    }).slice(0, 30);
+  }, [allNotes, filterType, query]);
+
+  // Unified navigable list (subjects first, then notes)
+  const navEntries = useMemo(() => {
+    return [
+      ...matchingSubjects.map((sub) => ({ kind: 'subject', item: sub })),
+      ...results.map((note) => ({ kind: 'note', item: note }))
+    ];
+  }, [matchingSubjects, results]);
+
+  // Keyboard navigation through unified results
   useEffect(() => {
     const handleNavigation = (e) => {
       if (!isOpen) return;
       if (e.key === 'ArrowDown') {
         e.preventDefault();
-        setSelectedIndex(prev => (prev < results.length - 1 ? prev + 1 : prev));
+        setSelectedIndex((prev) => (prev < navEntries.length - 1 ? prev + 1 : prev));
       } else if (e.key === 'ArrowUp') {
         e.preventDefault();
-        setSelectedIndex(prev => (prev > 0 ? prev - 1 : 0));
-      } else if (e.key === 'Enter' && results[selectedIndex]) {
+        setSelectedIndex((prev) => (prev > 0 ? prev - 1 : 0));
+      } else if (e.key === 'Enter' && navEntries[selectedIndex]) {
         e.preventDefault();
-        onSelectNote(results[selectedIndex]);
+        const entry = navEntries[selectedIndex];
+        if (entry.kind === 'subject') {
+          onSelectSubject(entry.item.id);
+        } else {
+          onSelectNote(entry.item);
+        }
         onClose();
       } else if (e.key === 'Escape') {
         e.preventDefault();
@@ -93,7 +120,7 @@ export default function SearchModal({
 
     window.addEventListener('keydown', handleNavigation);
     return () => window.removeEventListener('keydown', handleNavigation);
-  }, [isOpen, results, selectedIndex, onSelectNote, onClose]);
+  }, [isOpen, navEntries, selectedIndex, onSelectNote, onSelectSubject, onClose]);
 
   if (!isOpen) return null;
 
@@ -115,10 +142,14 @@ export default function SearchModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center pt-20 px-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-150">
-      
-      <div className="w-full max-w-2xl bg-surface-200 border border-white/15 rounded-2xl shadow-2xl overflow-hidden flex flex-col">
-        
+    <div
+      onClick={() => onClose()}
+      className="fixed inset-0 z-50 flex items-start justify-center pt-20 px-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-150"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-2xl bg-surface-200 border border-white/15 rounded-2xl shadow-2xl overflow-hidden flex flex-col"
+      >
         {/* Search Input Bar */}
         <div className="p-4 border-b border-white/10 flex items-center gap-3">
           <Search className="w-5 h-5 text-zinc-400 shrink-0" />
@@ -130,7 +161,7 @@ export default function SearchModal({
               setQuery(e.target.value);
               setSelectedIndex(0);
             }}
-            placeholder="Search notes, textbooks, slides, modules..."
+            placeholder="Search notes, subjects, textbooks, slides..."
             className="w-full bg-transparent text-sm text-white placeholder-zinc-500 focus:outline-none"
           />
           {query && (
@@ -154,7 +185,7 @@ export default function SearchModal({
             { id: 'presentation', label: 'Presentations' },
             { id: 'document', label: 'Word Docs' },
             { id: 'image', label: 'Images' }
-          ].map(f => (
+          ].map((f) => (
             <button
               key={f.id}
               onClick={() => {
@@ -171,20 +202,69 @@ export default function SearchModal({
             </button>
           ))}
           <span className="ml-auto text-[10px] text-zinc-500 shrink-0">
-            {results.length} found
+            {navEntries.length} found
           </span>
         </div>
 
         {/* Results List */}
         <div className="max-h-[60vh] overflow-y-auto divide-y divide-white/5 p-2">
-          {results.length === 0 ? (
+          {navEntries.length === 0 ? (
             <div className="p-8 text-center text-xs text-zinc-500">
-              No notes match "{query}".
+              No subjects or notes match "{query}".
             </div>
           ) : (
-            results.map((note, idx) => {
-              const meta = note.meta || getFileMeta(note.name, note.mimeType);
+            navEntries.map((entry, idx) => {
               const isSelected = selectedIndex === idx;
+
+              if (entry.kind === 'subject') {
+                const sub = entry.item;
+                return (
+                  <div
+                    key={`sub-${sub.id}`}
+                    onClick={() => {
+                      onSelectSubject(sub.id);
+                      onClose();
+                    }}
+                    onMouseEnter={() => setSelectedIndex(idx)}
+                    className={`p-3 rounded-xl cursor-pointer flex items-center justify-between gap-3 transition-colors ${
+                      isSelected ? 'bg-white/10 text-white' : 'hover:bg-white/5 text-zinc-300'
+                    }`}
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="p-2 rounded-lg bg-emerald-500/10 border border-emerald-500/20 shrink-0">
+                        <Folder className="w-4 h-4 text-emerald-400" />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold truncate text-white">
+                          {sub.code}
+                          {sub.title !== sub.code && (
+                            <span className="font-normal text-zinc-400 ml-1.5">— {sub.title}</span>
+                          )}
+                        </p>
+                        <p className="text-[10px] font-mono text-emerald-400 truncate">
+                          Open Subject Folder
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="text-[9px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/25 text-emerald-400">
+                        SUBJECT
+                      </span>
+                      {isSelected && (
+                        <span className="text-[10px] font-mono text-zinc-400 flex items-center gap-1">
+                          <CornerDownLeft className="w-3 h-3 text-zinc-400" /> Open
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                );
+              }
+
+              const note = entry.item;
+              const meta = note.meta || getFileMeta(note.name, note.mimeType);
+              const isStudied = studiedIds.has(note.id);
+              const isBookmarked = bookmarkedIds.has(note.id);
 
               return (
                 <div
@@ -195,8 +275,8 @@ export default function SearchModal({
                   }}
                   onMouseEnter={() => setSelectedIndex(idx)}
                   className={`p-3 rounded-xl cursor-pointer flex items-center justify-between gap-3 transition-colors ${
-                    isSelected 
-                      ? 'bg-white/10 text-white' 
+                    isSelected
+                      ? 'bg-white/10 text-white'
                       : 'hover:bg-white/5 text-zinc-300'
                   }`}
                 >
@@ -217,6 +297,8 @@ export default function SearchModal({
                   </div>
 
                   <div className="flex items-center gap-2 shrink-0">
+                    {isStudied && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" title="Studied" />}
+                    {isBookmarked && <Bookmark className="w-3.5 h-3.5 text-amber-400 fill-amber-400" title="Pinned" />}
                     <span className={`text-[9px] font-mono px-2 py-0.5 rounded-full border ${meta.badgeClass}`}>
                       {meta.label}
                     </span>
@@ -241,10 +323,7 @@ export default function SearchModal({
           </div>
           <span>Curated by Anandhakrishnan</span>
         </div>
-
       </div>
-
     </div>
   );
 }
-

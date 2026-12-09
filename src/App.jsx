@@ -24,7 +24,8 @@ import {
   GraduationCap,
   ArrowLeft,
   ExternalLink,
-  Layers
+  Layers,
+  Clock
 } from 'lucide-react';
 
 export default function App() {
@@ -249,6 +250,10 @@ export default function App() {
       }
     } catch (err) {
       console.warn('Sync failed:', err);
+      if (isManual) {
+        setSyncNotification('Could not reach Google Drive right now');
+        setTimeout(() => setSyncNotification(null), 3500);
+      }
     } finally {
       setIsSyncing(false);
     }
@@ -453,6 +458,7 @@ export default function App() {
               onOpenViewer={handleOpenViewer}
               bookmarkedIds={bookmarkedIds}
               onToggleBookmark={handleToggleBookmark}
+              showControls
             />
           </section>
         ) : (
@@ -520,6 +526,27 @@ export default function App() {
                 </button>
               </div>
             </div>
+
+            {/* Quick Resume strip (only if the user has recently viewed files) */}
+            {recentNotes.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2 px-4 py-2.5 rounded-2xl bg-white/[0.02] border border-white/10">
+                <span className="flex items-center gap-1.5 text-[11px] font-mono text-zinc-400 mr-1">
+                  <Clock className="w-3.5 h-3.5 text-zinc-500" />
+                  <span>Recent:</span>
+                </span>
+                {recentNotes.slice(0, 3).map((note) => (
+                  <button
+                    key={note.id}
+                    onClick={() => handleOpenViewer(note)}
+                    className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/5 hover:bg-white/10 border border-white/10 text-xs text-zinc-200 hover:text-white transition-colors max-w-[220px]"
+                    title={note.name}
+                  >
+                    <FileText className="w-3 h-3 text-zinc-400 shrink-0" />
+                    <span className="truncate">{note.name}</span>
+                  </button>
+                ))}
+              </div>
+            )}
 
             {/* Subjects List */}
             <div>

@@ -1,50 +1,45 @@
 # 🔐 CipherNotes — Academic Study Vault & In-App Notes Viewer
 
-A high-contrast, developer-grade web application with **Dynamic Real-Time Google Drive Synchronization** and **In-App Document Viewing**, crafted for **Government Engineering College Wayanad (GECW)** scholars.
-
-> Curated by [Anandhakrishnan](https://anandhakrishnan-portfolio.vercel.app/) — Designed with the exact contrast theme, obsidian palette, and noise textures of [anandhakrishnan-portfolio.vercel.app](https://anandhakrishnan-portfolio.vercel.app/).
+A high-contrast, minimalist web application with **Live Google Drive Synchronization** and **In-App Document Viewing**, styled after [anandhakrishnan-portfolio.vercel.app](https://anandhakrishnan-portfolio.vercel.app/).
 
 ---
 
 ## ⚡ Live Google Drive Integration & Dynamic Sync
 
-The web app is connected directly to your public Google Drive folder:
+Connected directly to the public Google Drive folder:
 **[Google Drive: STUDY MATERIALS](https://drive.google.com/drive/folders/1m4x1vg2Tp_tqgHZJYvFwAwYsLVfMw8Hp?usp=sharing)** (`1m4x1vg2Tp_tqgHZJYvFwAwYsLVfMw8Hp`)
 
-### 🔄 Automatic Reflection of New Folders & File Changes:
-* **Automatic Background Polling**: The app queries Google Drive on mount and polls in the background (every 45s), automatically detecting:
-  * Newly created folders (e.g. `SEM 2 NOTES`, `ASSIGNMENTS`, `PROJECTS`)
-  * Newly uploaded files (e.g. new PDFs, slides, question papers)
-  * Deleted or renamed files and folders
-* **Instant Manual Sync**: Click the `[↻ Sync Now]` button in the top navigation bar at any time to re-index Google Drive on demand.
-* **Dual-Environment Sync Engine**:
-  * **Local Development (`npm run dev`)**: Powered by an internal Vite server middleware (`/api/sync-drive`) that directly parses live Google Drive public folder responses without needing external keys.
-  * **Production on Vercel**: Powered by `api/sync-drive.js` serverless function.
-  * **Instant 0ms Cache**: Changes are saved in browser `localStorage` using a Stale-While-Revalidate pattern for instantaneous loading.
+### 🔄 Automatic Reflection of Folders & Files
+* **Multi-Semester Discovery**: Automatically detects semester folders at root (e.g., `SEM 1 NOTES`, `SEM 2 NOTES`) and all subject folders inside them.
+* **Background Polling**: Queries Google Drive on load and polls every 45 seconds to detect newly added folders, uploaded files, and removed files.
+* **Manual Sync**: Click the sync status pill in the navbar or semester bar at any time to refresh on demand.
+* **Dual-Environment Sync**:
+  * **Local Development (`npm run dev`)**: Vite middleware (`/api/sync-drive`) in `vite.config.js`.
+  * **Production on Vercel**: Serverless function in `api/sync-drive.js`.
 
 ---
 
-## 📂 Active Repository Structure
+## 🖥️ Features
 
-* **Root: `STUDY MATERIALS`** (`1m4x1vg2Tp_tqgHZJYvFwAwYsLVfMw8Hp`)
-  * 📄 `Mtech Syllabus.pdf` (Direct in-app reading & download)
-  * 📁 `SEM 1 NOTES` (`1MzbKZomNYuPrn1iU2rYViebxyGRDFgCx`)
-    * 📁 **ACN** (Advanced Computer Networks) — Textbooks, lecture notes & Seminars
-    * 📁 **AN LAB** (Advanced Networking Laboratory) — Lab manuals & Linux command guides
-    * 📁 **ETHICAL HACKING** (Ethical Hacking & Defense) — Modules & attack planning
-    * 📁 **MFNS** (Mathematical Foundations of Network Security) — Modules 1–5, Discrete Mathematics, Probability & Question Papers
-    * 📁 **RESEARCH METHODOLOGY & IPR** — Ethics, plagiarism & research summary
-    * 📁 **STORAGE MANAGEMENT & SECURITY** — Enterprise storage & security
-    * 📁 **TIS** (Theory of Information Security / Trust in Information Systems) — Cryptography, AES, RSA, Kerberos & Exams
+* **Clean Semester → Subject Dashboard**: Opens showing the active semester and all subjects; clicking a subject focuses exclusively on that subject's subfolders and files.
+* **Distraction-Free In-App Reader**: Opens PDFs, PPTs, Word documents, and images directly inside the website with Prev/Next navigation, Fullscreen, Download, and a slow-load fallback link.
+* **Grid & Compact List Views**: Filter files inside any subject and toggle between visual cards or a compact file list.
+* **Command Palette Search (`Ctrl + K` / `/`)**: Instant search across all semesters, subjects, and files.
+* **Bookmarks & Quick Resume**: Pin important files and jump back into recently opened notes from the dashboard.
 
 ---
 
-## 🖥️ In-App Document Reading Capabilities
+## 🚀 Running Locally
 
-* **Full In-App Viewer**: Reads PDFs, Word docs, PowerPoint presentations, and images directly on the website without downloading.
-* **Split Reader Mode**: Side-by-side study workspace (IDE / Obsidian style).
-* **Command Palette Search (`Ctrl + K` / `/`)**: Rapid search across all notes, topics, and extensions.
-* **Personal Study Notepad**: Write personal takeaways and exam notes while reading; persists in `localStorage`.
-* **Pinned Notes Drawer**: Bookmark key revision files.
+```powershell
+cd d:\Notes_App
+npm install
+npm run dev
+```
+Open **`http://localhost:3000`** in your browser.
 
----
+## 🌐 Deploying to Vercel
+
+```powershell
+npx vercel --prod
+```

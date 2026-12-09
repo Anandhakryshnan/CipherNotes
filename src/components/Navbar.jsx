@@ -4,15 +4,9 @@ import {
   Search, 
   Bookmark, 
   ExternalLink, 
-  Columns, 
-  Grid, 
   Menu, 
   X, 
-  BookOpen,
-  Sparkles,
-  GraduationCap,
   RefreshCw,
-  CheckCircle2,
   KeyRound
 } from 'lucide-react';
 import { DRIVE_CONFIG } from '../data/notesCatalog';
@@ -21,12 +15,11 @@ export default function Navbar({
   onOpenSearch, 
   bookmarksCount, 
   onToggleBookmarks,
-  viewMode,
-  onChangeViewMode,
   isSyncing,
   lastSyncTime,
   onTriggerSync,
-  hasUpdates
+  hasUpdates,
+  onGoHome
 }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -48,6 +41,13 @@ export default function Navbar({
         <div className="pointer-events-auto flex items-center gap-2.5">
           <a 
             href="#top"
+            onClick={(e) => {
+              if (onGoHome) {
+                e.preventDefault();
+                onGoHome();
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }
+            }}
             className="flex items-center gap-2.5 px-3.5 py-1.5 rounded-full bg-surface-200/85 border border-white/10 shadow-2xl backdrop-blur-xl hover:border-white/20 transition-all group"
           >
             <div className="w-6 h-6 rounded-full bg-white text-black flex items-center justify-center font-bold text-xs group-hover:scale-105 transition-transform">
@@ -91,41 +91,11 @@ export default function Navbar({
             className="flex items-center gap-3 px-3 py-1.5 rounded-full bg-white/5 hover:bg-white/10 border border-white/5 hover:border-white/15 text-xs text-zinc-400 hover:text-white transition-all group"
           >
             <Search className="w-3.5 h-3.5 text-zinc-400 group-hover:text-white transition-colors" />
-            <span>Search 63+ notes, syllabus, modules...</span>
+            <span>Search notes, syllabus, modules...</span>
             <kbd className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-black/40 border border-white/10 text-zinc-400">
               Ctrl K
             </kbd>
           </button>
-
-          <div className="w-px h-4 bg-white/10 mx-0.5" />
-
-          {/* View Mode Switcher: Grid vs Split View */}
-          <div className="flex items-center bg-black/40 p-0.5 rounded-full border border-white/5">
-            <button
-              onClick={() => onChangeViewMode('grid')}
-              title="Grid Cards View"
-              className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-xs transition-all ${
-                viewMode === 'grid' 
-                  ? 'bg-white text-black font-semibold shadow-sm' 
-                  : 'text-zinc-400 hover:text-white'
-              }`}
-            >
-              <Grid className="w-3 h-3" />
-              <span>Cards</span>
-            </button>
-            <button
-              onClick={() => onChangeViewMode('split')}
-              title="Split Reader Mode (Side-by-Side)"
-              className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-xs transition-all ${
-                viewMode === 'split' 
-                  ? 'bg-white text-black font-semibold shadow-sm' 
-                  : 'text-zinc-400 hover:text-white'
-              }`}
-            >
-              <Columns className="w-3 h-3" />
-              <span>Split Reader</span>
-            </button>
-          </div>
 
           <div className="w-px h-4 bg-white/10 mx-0.5" />
 
@@ -197,37 +167,6 @@ export default function Navbar({
             >
               <RefreshCw className={`w-3 h-3 ${isSyncing ? 'animate-spin' : ''}`} />
               <span>Sync Drive</span>
-            </button>
-          </div>
-
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              onClick={() => {
-                onChangeViewMode('grid');
-                setMobileMenuOpen(false);
-              }}
-              className={`p-2.5 rounded-xl border text-xs font-medium flex items-center justify-center gap-2 ${
-                viewMode === 'grid' 
-                  ? 'bg-white text-black border-white' 
-                  : 'bg-white/5 border-white/10 text-zinc-300'
-              }`}
-            >
-              <Grid className="w-4 h-4" />
-              Cards View
-            </button>
-            <button
-              onClick={() => {
-                onChangeViewMode('split');
-                setMobileMenuOpen(false);
-              }}
-              className={`p-2.5 rounded-xl border text-xs font-medium flex items-center justify-center gap-2 ${
-                viewMode === 'split' 
-                  ? 'bg-white text-black border-white' 
-                  : 'bg-white/5 border-white/10 text-zinc-300'
-              }`}
-            >
-              <Columns className="w-4 h-4" />
-              Split Reader
             </button>
           </div>
 

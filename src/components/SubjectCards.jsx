@@ -40,25 +40,6 @@ export default function SubjectCards({
     }
   };
 
-  const getTagBadge = (tag) => {
-    switch (tag) {
-      case 'Core':
-        return 'bg-blue-500/10 text-blue-400 border-blue-500/20';
-      case 'Lab':
-        return 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20';
-      case 'Security':
-        return 'bg-rose-500/10 text-rose-400 border-rose-500/20';
-      case 'Mathematics':
-        return 'bg-amber-500/10 text-amber-400 border-amber-500/20';
-      case 'Research':
-        return 'bg-purple-500/10 text-purple-400 border-purple-500/20';
-      case 'Systems':
-        return 'bg-cyan-500/10 text-cyan-400 border-cyan-500/20';
-      default:
-        return 'bg-zinc-500/10 text-zinc-400 border-zinc-500/20';
-    }
-  };
-
   return (
     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
       {subjects.map((sub) => {
@@ -67,11 +48,13 @@ export default function SubjectCards({
         // Calculate total nested files
         let totalFiles = 0;
         let totalSubfolders = 0;
-        sub.items.forEach(it => {
-          if (it.children) {
+        (sub.items || []).forEach(it => {
+          if (it.isFolder && it.children) {
             totalSubfolders++;
             totalFiles += it.children.filter(c => !c.isFolder).length;
-          } else if (!it.isFolder) {
+          } else if (it.isFolder) {
+            totalSubfolders++;
+          } else {
             totalFiles++;
           }
         });
@@ -87,7 +70,7 @@ export default function SubjectCards({
             }`}
           >
             <div>
-              {/* Header: Icon, Code & Tag */}
+              {/* Header: Icon & Code */}
               <div className="flex items-center justify-between mb-3.5">
                 <div className="flex items-center gap-2.5">
                   <div className="p-2.5 rounded-xl bg-white/5 border border-white/10 group-hover:scale-105 transition-transform">
@@ -99,10 +82,6 @@ export default function SubjectCards({
                     </span>
                   </div>
                 </div>
-
-                <span className={`text-[10px] font-mono px-2.5 py-0.5 rounded-full border ${getTagBadge(sub.tag)}`}>
-                  {sub.tag}
-                </span>
               </div>
 
               {/* Title & Description */}
@@ -146,7 +125,7 @@ export default function SubjectCards({
                     ? 'bg-white text-black font-semibold' 
                     : 'text-zinc-300 group-hover:text-white group-hover:bg-white/10'
                 }`}>
-                  <span>{isSelected ? 'Viewing' : 'Explore'}</span>
+                  <span>{isSelected ? 'Opened' : 'Open'}</span>
                   <ArrowRight className="w-3 h-3 group-hover:translate-x-0.5 transition-transform" />
                 </span>
               </div>
